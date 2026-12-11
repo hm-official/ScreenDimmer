@@ -7,15 +7,81 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Organize files into Android project structure
+        run: |
+          set -e
+          J=app/src/main/java/com/hm/dimmer
+          mkdir -p "$J" app/src/main/res/xml app/src/main/res/values app/src/main/res/drawable
+
+          mv_if() { if [ -f "$1" ] && [ ! -f "$2/$1" ]; then mv "$1" "$2/"; fi; }
+          for f in DimService DimTileService KeyComboService MainActivity Prefs; do
+            mv_if "$f.kt" "$J"
+          done
+          mv_if AndroidManifest.xml app/src/main
+          mv_if accessibility_config.xml app/src/main/res/xml
+          mv_if strings.xml app/src/main/res/values
+          mv_if ic_dim.xml app/src/main/res/drawable
+
+          # Two files are both named build.gradle.kts, so a flat upload loses one.
+          # Write both from scratch so the build never depends on the upload.
+          cat > build.gradle.kts <<'GRADLE'
+          plugins {
+              id("com.android.application") version "8.1.4" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+          }
+          GRADLE
+
+          cat > app/build.gradle.kts <<'GRADLE'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.hm.dimmer"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.hm.dimmer"
+                  minSdk = 26
+                  targetSdk = 33
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              buildTypes {
+                  release { isMinifyEnabled = false }
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          GRADLE
+
+          for need in settings.gradle.kts gradle.properties app/src/main/AndroidManifest.xml \
+                      "$J/MainActivity.kt" "$J/DimService.kt" "$J/DimTileService.kt" \
+                      "$J/KeyComboService.kt" "$J/Prefs.kt" \
+                      app/src/main/res/xml/accessibility_config.xml \
+                      app/src/main/res/values/strings.xml app/src/main/res/drawable/ic_dim.xml; do
+            if [ ! -f "$need" ]; then echo "ERROR: missing file: $need"; exit 1; fi
+          done
+          find . -path ./.git -prune -o -type f -print | sort
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: 8.4
+          cache-disabled: true
+
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
+
       - uses: actions/upload-artifact@v4
         with:
           name: ScreenDimmer-apk
