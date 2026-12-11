@@ -8,6 +8,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Unzip uploaded project zip (if any)
+        run: |
+          set -e
+          shopt -s nullglob
+          if [ -f project.zip ]; then ZIPS=(project.zip); else ZIPS=(*.zip); fi
+          if [ ${#ZIPS[@]} -eq 0 ]; then
+            echo "No zip in repo root - using repo files as they are"
+            exit 0
+          fi
+          for z in "${ZIPS[@]}"; do
+            echo "Unzipping $z"
+            rm -rf _unz && mkdir _unz
+            unzip -o -q "$z" -d _unz
+            S=$(find _unz -maxdepth 3 -name settings.gradle.kts | head -1)
+            if [ -z "$S" ]; then
+              echo "ERROR: no settings.gradle.kts inside $z"
+              exit 1
+            fi
+            cp -a "$(dirname "$S")"/. .
+          done
+          rm -rf _unz
+
       - name: Organize files into Android project structure
         run: |
           set -e
